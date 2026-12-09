@@ -157,7 +157,7 @@ class Settings(BaseSettings):
         description="Embedding provider: 'gemini' or 'openai'",
     )
     EMBEDDING_MODEL: str = Field(
-        default="text-embedding-004",
+        default="gemini-embedding-2",
         description="Model name for generating vector embeddings",
     )
 

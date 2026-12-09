@@ -70,7 +70,7 @@ class GeminiEmbeddingProvider(BaseEmbeddingProvider):
     def __init__(
         self,
         api_key: str,
-        model_name: str = "text-embedding-004",
+        model_name: str = "gemini-embedding-2",
     ) -> None:
         if not api_key:
             raise ValueError("Google API key must be provided for embeddings.")
@@ -84,7 +84,8 @@ class GeminiEmbeddingProvider(BaseEmbeddingProvider):
             google_api_key=api_key,
             model=self.model_name,
         )
-        self._dim = 768
+        base_name = normalized_model.removeprefix("models/").strip().lower()
+        self._dim = 3072 if base_name.startswith("gemini-embedding") else 768
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:

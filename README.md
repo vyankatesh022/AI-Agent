@@ -237,7 +237,7 @@ OPENAI_MODEL=gpt-4o-mini
 
 # Embeddings
 EMBEDDING_PROVIDER=gemini
-EMBEDDING_MODEL=text-embedding-004
+EMBEDDING_MODEL=gemini-embedding-2
 
 # Multimodal Image Input & Compression
 MAX_IMAGE_SIZE_MB=10
@@ -269,7 +269,7 @@ All settings are managed through `Settings` (`app/config.py`) using Pydantic Set
 | `LLM_TIMEOUT_SECONDS` | `int` | `30` | Timeout in seconds for LLM API calls (1–300s). |
 | `LLM_MAX_RETRIES` | `int` | `2` | Maximum transient retry attempts for LLM calls (0–5). |
 | `EMBEDDING_PROVIDER` | `str` | `gemini` | Vector embedding provider (`gemini` or `openai`). |
-| `EMBEDDING_MODEL` | `str` | `text-embedding-004` | Embedding model identifier. |
+| `EMBEDDING_MODEL` | `str` | `gemini-embedding-2` | Embedding model identifier. |
 | `DOCUMENT_STORAGE_PATH` | `str` | `data/documents` | Directory where uploaded raw PDF files are stored. |
 | `FAISS_INDEX_PATH` | `str` | `data/indexes` | Root directory for isolated user FAISS indexes. |
 | `MAX_DOCUMENT_SIZE_MB` | `int` | `10` | Maximum PDF file upload size limit in megabytes. |

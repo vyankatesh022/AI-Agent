@@ -31,7 +31,7 @@ class UserFAISSIndex:
         self,
         user_id: uuid.UUID,
         base_dir: str = "data/indexes",
-        dimension: int = 768,
+        dimension: int = 3072,
     ) -> None:
         self.user_id = user_id
         self.dimension = dimension
@@ -62,6 +62,7 @@ class UserFAISSIndex:
         ):
             try:
                 self.index = faiss.read_index(str(self.index_file))
+                self.dimension = self.index.d
                 with open(self.meta_file, encoding="utf-8") as f:
                     self.chunks_metadata = json.load(f)
                 self._vectors = np.load(str(self.vectors_file))
