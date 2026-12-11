@@ -38,8 +38,8 @@ class ConversationsService {
   /**
    * Create a new conversation thread via POST /conversations.
    */
-  async createConversation(title = "New Conversation") {
-    const payload = { title: title.trim() || "New Conversation" };
+  async createConversation(title = "New Chat") {
+    const payload = { title: title.trim() || "New Chat" };
     try {
       const conv = await api.post("/conversations", payload);
       this.conversations.unshift(conv);
@@ -48,6 +48,57 @@ class ConversationsService {
     } catch (err) {
       ui.showToast(`Failed to create conversation: ${err.message}`, "error");
       throw err;
+    }
+  }
+
+  /**
+   * Delete a conversation thread via DELETE /conversations/{id}.
+   */
+  async deleteConversation(conversationId) {
+    try {
+      await api.delete(`/conversations/${conversationId}`);
+      const wasActive = this.activeId === conversationId;
+      this.conversations = this.conversations.filter((c) => c.id !== conversationId);
+
+      if (wasActive) {
+        if (this.conversations.length > 0) {
+          await this.selectConversation(this.conversations[0].id);
+        } else {
+          this.activeId = null;
+          this.render();
+          if (this.onSelectCallback) {
+            await this.onSelectCallback(null);
+          }
+        }
+      } else {
+        this.render();
+      }
+
+      ui.showToast("Chat deleted.", "success", 2000);
+    } catch (err) {
+      ui.showToast(`Failed to delete chat: ${err.message}`, "error");
+      throw err;
+    }
+  }
+
+  /**
+   * Update a conversation's title locally and refresh sidebar/header.
+   */
+  updateTitle(conversationId, newTitle) {
+    const cleanTitle = (newTitle || "").trim();
+    if (!cleanTitle) return;
+
+    const conv = this.conversations.find((c) => c.id === conversationId);
+    if (conv) {
+      conv.title = cleanTitle;
+      this.render();
+    }
+
+    if (this.activeId === conversationId) {
+      const titleEl = document.getElementById("chat-conversation-title");
+      if (titleEl) {
+        titleEl.textContent = cleanTitle;
+      }
     }
   }
 
@@ -103,27 +154,53 @@ class ConversationsService {
     }
 
     this.conversations.forEach((conv) => {
-      const item = document.createElement("button");
-      item.type = "button";
+      const item = document.createElement("div");
       item.className = `conversation-item ${conv.id === this.activeId ? "active" : ""}`;
       item.setAttribute("data-id", conv.id);
 
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "conversation-select-btn";
+
+      const displayTitle = conv.title || "Untitled Chat";
       const titleSpan = document.createElement("span");
       titleSpan.className = "conversation-title-text";
-      titleSpan.textContent = conv.title || "Untitled Chat";
+      titleSpan.textContent = displayTitle;
+      titleSpan.title = displayTitle;
 
       const dateSpan = document.createElement("span");
       dateSpan.className = "conversation-meta-date";
       dateSpan.textContent = ui.formatDate(conv.created_at);
 
-      item.appendChild(titleSpan);
-      item.appendChild(dateSpan);
+      selectBtn.appendChild(titleSpan);
+      selectBtn.appendChild(dateSpan);
 
-      item.addEventListener("click", () => {
+      selectBtn.addEventListener("click", () => {
         if (this.activeId !== conv.id) {
           this.selectConversation(conv.id);
         }
       });
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "conversation-delete-btn";
+      deleteBtn.title = "Delete chat";
+      deleteBtn.setAttribute("aria-label", `Delete chat: ${displayTitle}`);
+      deleteBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+      deleteBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${displayTitle}"?`)) return;
+        deleteBtn.disabled = true;
+        try {
+          await this.deleteConversation(conv.id);
+        } catch {
+          deleteBtn.disabled = false;
+        }
+      });
+
+      item.appendChild(selectBtn);
+      item.appendChild(deleteBtn);
 
       container.appendChild(item);
     });

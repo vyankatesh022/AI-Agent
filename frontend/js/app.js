@@ -45,6 +45,10 @@ class App {
       }
       if (conv) {
         await chat.loadConversationMessages(conv.id);
+      } else {
+        chat.currentConversationId = null;
+        chat.messages = [];
+        chat.render();
       }
     });
 
@@ -259,7 +263,7 @@ class App {
     const newChatBtn = document.getElementById("new-chat-btn");
     if (newChatBtn) {
       newChatBtn.addEventListener("click", async () => {
-        await conversations.createConversation(`Chat ${conversations.conversations.length + 1}`);
+        await conversations.createConversation("New Chat");
       });
     }
 
@@ -286,6 +290,10 @@ class App {
 
       const imageDataUrl = this.attachedImage ? this.attachedImage.dataUrl : null;
       this._clearAttachedImage();
+
+      if (!conversations.activeId) {
+        await conversations.createConversation("New Chat");
+      }
 
       await chat.sendMessage(text, this.selectedProvider, this.selectedModel, imageDataUrl);
     };

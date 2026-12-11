@@ -1,6 +1,7 @@
 """Agent router exposing the LangGraph multi-model conversational endpoint."""
 
 import logging
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -11,6 +12,7 @@ from app.agent.state import AgentState
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.llm.base import BaseLLMProvider
 from app.llm.factory import LLMFactory
 from app.models import Conversation, Message, User
 from app.observability import get_current_telemetry, log_security_event
@@ -27,6 +29,79 @@ from app.tools.safe_database import SafeDatabaseTool
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/agent", tags=["Agent"])
+
+_DEFAULT_TITLE_NAMES = {"new chat", "new conversation", "untitled chat"}
+_MAX_TITLE_LENGTH = 60
+_TITLE_SYSTEM_PROMPT = (
+    "Generate a short, single-line title (3 to 6 words, max 50 characters) "
+    "summarizing this conversation. Return ONLY the title text with no quotes, "
+    "no markdown, no prefix, and no trailing punctuation."
+)
+
+
+def _is_default_title(title: str | None) -> bool:
+    """Return True if a conversation title is still a placeholder default."""
+    if not title:
+        return True
+    normalized = title.strip().lower()
+    return normalized in _DEFAULT_TITLE_NAMES or bool(
+        re.fullmatch(r"chat \d+", normalized)
+    )
+
+
+def _sanitize_title(raw_title: str, max_length: int = _MAX_TITLE_LENGTH) -> str:
+    """Normalize a candidate title to a clean, single-line summary string."""
+    lines = [line.strip() for line in (raw_title or "").splitlines() if line.strip()]
+    if not lines:
+        return ""
+    title = lines[0]
+    title = re.sub(r"^(?:title\s*:\s*|[#*>\-\s]+)", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\s+", " ", title).strip()
+    title = title.strip(" \"'`*_").rstrip(".,;:!?").strip(" \"'`*_")
+    if len(title) > max_length:
+        truncated = title[: max_length - 1].rsplit(" ", 1)[0].strip()
+        title = f"{truncated or title[: max_length - 1]}…"
+    return title
+
+
+def _fallback_title(user_message: str, assistant_response: str, has_image: bool) -> str:
+    """Build a deterministic one-line title when LLM title generation is unavailable."""
+    source = user_message.strip() if user_message.strip() else assistant_response.strip()
+    if not source and has_image:
+        return "Image Analysis"
+    cleaned = _sanitize_title(source, max_length=50)
+    return cleaned or "New Chat"
+
+
+async def _generate_conversation_title(
+    llm_provider: BaseLLMProvider,
+    user_message: str,
+    assistant_response: str,
+    has_image: bool,
+) -> str:
+    """Generate a concise one-line summary title for a newly started conversation."""
+    user_snippet = (
+        user_message.strip()[:300]
+        if user_message.strip()
+        else ("User attached an image." if has_image else "")
+    )
+    assistant_snippet = (assistant_response or "").strip()[:300]
+    prompt = (
+        f"User message: {user_snippet}\n"
+        f"Assistant reply: {assistant_snippet}\n\n"
+        "Short one-line title:"
+    )
+    try:
+        raw_title = await llm_provider.generate_response(
+            messages=[{"role": "user", "content": prompt}],
+            system_prompt=_TITLE_SYSTEM_PROMPT,
+        )
+        sanitized = _sanitize_title(raw_title)
+        if sanitized:
+            return sanitized
+    except Exception as exc:
+        logger.warning("Failed to generate conversation title via LLM: %s", exc)
+    return _fallback_title(user_message, assistant_response, has_image)
 
 
 @router.get(
@@ -281,6 +356,26 @@ async def chat(
     db.add(assistant_msg)
     db.commit()
 
+    # 8b. Auto-generate a short one-line summary title on the first exchange
+    updated_title: str | None = None
+    if _is_default_title(conversation.title):
+        msg_count = (
+            db.query(Message)
+            .filter(Message.conversation_id == conversation.id)
+            .count()
+        )
+        if msg_count <= 2:
+            new_title = await _generate_conversation_title(
+                llm_provider=llm_provider,
+                user_message=raw_message,
+                assistant_response=final_text,
+                has_image=bool(validated_img),
+            )
+            if new_title:
+                conversation.title = new_title
+                db.commit()
+                updated_title = new_title
+
     # 9. Update Telemetry
     telemetry = get_current_telemetry()
     if telemetry:
@@ -325,6 +420,7 @@ async def chat(
 
     return AgentChatResponse(
         conversation_id=conversation.id,
+        conversation_title=updated_title,
         message=final_text,
         role="assistant",
         intent=result.get("intent", "general_chat"),

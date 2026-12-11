@@ -6,13 +6,11 @@
 .conversation-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-1);
+  padding: 2px var(--space-1) 2px 0;
   border-radius: var(--radius-md);
   color: var(--text-muted);
-  cursor: pointer;
   transition: all var(--transition-fast);
-  text-decoration: none;
   font-size: 0.9rem;
   border: 1px solid transparent;
 }
@@ -29,18 +27,75 @@
   font-weight: 500;
 }
 
+.conversation-select-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .conversation-title-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+  min-width: 0;
 }
 
 .conversation-meta-date {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-faint);
   margin-left: var(--space-2);
   flex-shrink: 0;
+}
+
+.conversation-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.conversation-item:hover .conversation-delete-btn,
+.conversation-item:focus-within .conversation-delete-btn,
+.conversation-item.active .conversation-delete-btn {
+  opacity: 1;
+}
+
+.conversation-delete-btn:hover:not(:disabled),
+.conversation-delete-btn:focus-visible {
+  color: var(--status-error);
+  background-color: var(--status-error-bg);
+  opacity: 1;
+}
+
+.conversation-delete-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (hover: none), (max-width: 768px) {
+  .conversation-delete-btn {
+    opacity: 0.85;
+  }
 }
 
 /* Chat Message Rows */

@@ -5,6 +5,7 @@
  */
 
 import { api } from "./api.js";
+import { conversations } from "./conversations.js";
 import { ui } from "./ui.js";
 
 class ChatService {
@@ -133,6 +134,13 @@ class ChatService {
       if (model) payload.model = model;
 
       const response = await api.post("/agent/chat", payload);
+
+      if (response.conversation_title) {
+        conversations.updateTitle(
+          response.conversation_id || this.currentConversationId,
+          response.conversation_title
+        );
+      }
 
       // Remove typing indicator
       if (typingIndicatorEl && typingIndicatorEl.parentNode) {

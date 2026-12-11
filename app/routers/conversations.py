@@ -131,3 +131,42 @@ def list_conversation_messages(
         .order_by(Message.created_at.asc())
         .all()
     )
+
+
+@router.delete(
+    "/{conversation_id}",
+    summary="Delete a conversation and its messages",
+)
+def delete_conversation(
+    conversation_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    """Delete an owned conversation and cascade-delete all its messages."""
+    conversation = (
+        db.query(Conversation).filter(Conversation.id == conversation_id).first()
+    )
+
+    if not conversation or conversation.user_id != current_user.id:
+        if conversation and conversation.user_id != current_user.id:
+            log_security_event(
+                event_type="UNAUTHORIZED_ACCESS_ATTEMPT",
+                severity="WARNING",
+                details={
+                    "resource": "conversation",
+                    "target_conversation_id": str(conversation_id),
+                },
+                user_id=str(current_user.id),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
+
+    db.delete(conversation)
+    db.commit()
+
+    return {
+        "detail": "Conversation successfully deleted",
+        "conversation_id": str(conversation_id),
+    }

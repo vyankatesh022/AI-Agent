@@ -108,6 +108,7 @@ class AgentChatResponse(BaseModel):
     """Response payload returned by the LangGraph agent."""
 
     conversation_id: UUID
+    conversation_title: str | None = None
     message: str
     role: str = "assistant"
     intent: str
