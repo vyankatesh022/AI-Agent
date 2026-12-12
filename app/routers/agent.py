@@ -328,6 +328,16 @@ async def chat(
         "citations": None,
         "sources": None,
         "image": validated_img.data_url if validated_img else None,
+        "agentic_rag": payload.agentic_rag,
+        "retrieval_strategy": None,
+        "retrieved_candidate_count": None,
+        "reranked_candidate_count": None,
+        "retrieval_iterations": None,
+        "grounding_status": None,
+        "relevance_scores": None,
+        "execution_duration_ms": None,
+        "execution_status": None,
+        "status_steps": None,
     }
 
     try:
@@ -428,4 +438,13 @@ async def chat(
         model=llm_provider.model_name,
         citations=serialized_citations,
         sources=serialized_sources,
+        retrieval_strategy=result.get("retrieval_strategy"),
+        retrieved_candidate_count=result.get("retrieved_candidate_count"),
+        reranked_candidate_count=result.get("reranked_candidate_count"),
+        retrieval_iterations=result.get("retrieval_iterations"),
+        grounding_status=result.get("grounding_status"),
+        relevance_scores=result.get("relevance_scores"),
+        execution_duration_ms=result.get("execution_duration_ms"),
+        execution_status=result.get("execution_status"),
+        status_steps=result.get("status_steps"),
     )

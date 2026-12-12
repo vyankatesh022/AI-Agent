@@ -19,6 +19,7 @@ class App {
     this.availableModels = null;
     this.selectedProvider = CONFIG.DEFAULT_PROVIDER;
     this.selectedModel = CONFIG.DEFAULT_MODEL;
+    this.agenticRagEnabled = true;
     this.attachedImage = null;
     this._pendingOriginalFile = null;
     this._pendingOriginalMeta = null;
@@ -267,6 +268,22 @@ class App {
       });
     }
 
+    // Agentic RAG Mode Selector
+    const ragModeSelect = document.getElementById("rag-mode-select");
+    if (ragModeSelect) {
+      this.agenticRagEnabled = ragModeSelect.value === "agentic";
+      ragModeSelect.addEventListener("change", (e) => {
+        this.agenticRagEnabled = e.target.value === "agentic";
+        ui.showToast(
+          this.agenticRagEnabled
+            ? "Agentic RAG enabled (reranking & self-correction)"
+            : "Standard single-pass RAG enabled",
+          "info",
+          2200
+        );
+      });
+    }
+
     // Message Input & Submit
     const chatInput = document.getElementById("chat-input");
     const sendBtn = document.getElementById("send-btn");
@@ -295,7 +312,13 @@ class App {
         await conversations.createConversation("New Chat");
       }
 
-      await chat.sendMessage(text, this.selectedProvider, this.selectedModel, imageDataUrl);
+      await chat.sendMessage(
+        text,
+        this.selectedProvider,
+        this.selectedModel,
+        imageDataUrl,
+        this.agenticRagEnabled
+      );
     };
 
     if (sendBtn) {

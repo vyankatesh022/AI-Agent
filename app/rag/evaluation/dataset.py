@@ -72,4 +72,18 @@ DEFAULT_EVALUATION_CASES: list[EvaluationCase] = [
         expected_facts=["could not find"],
         retrieval_type="no_match",
     ),
+    EvaluationCase(
+        case_id="case_followup_05",
+        question="How long are inactive records kept before permanent purge?",
+        expected_sources=[{"filename": "policy.pdf", "page": 1}],
+        expected_facts=["90 days", "purged"],
+        retrieval_type="semantic",
+    ),
+    EvaluationCase(
+        case_id="case_complex_06",
+        question="Compare the refund deadline and the inactive account retention period.",
+        expected_sources=[{"filename": "policy.pdf", "page": 1}],
+        expected_facts=["30 days", "90 days"],
+        retrieval_type="hybrid",
+    ),
 ]

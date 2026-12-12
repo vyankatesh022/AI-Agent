@@ -817,6 +817,130 @@ ruff format --check .
 
 ---
 
+## Advanced Two-Stage Reranking & Agentic RAG
+
+The retrieval stack has been upgraded to a two-stage pipeline with optional bounded, self-correcting **Agentic RAG** orchestrated via LangGraph. The original single-pass `RAGPipeline` remains available via feature flag (`AGENTIC_RAG_ENABLED=false` or per-request `"agentic_rag": false`).
+
+### Two-Stage Retrieval & Reranking Pipeline
+
+1. **Stage 1 — Candidate Retrieval** (`app/retrieval/hybrid.py`, `app/retrieval/ranking.py`, `app/retrieval/ownership.py`)
+   - Retrieves up to `RETRIEVAL_CANDIDATE_K` (default `20`) candidates from FAISS dense search and PostgreSQL full-text search.
+   - Deduplicates by `chunk_id` and fuses via **Reciprocal Rank Fusion (RRF)** (`RETRIEVAL_FUSION_STRATEGY=rrf`, `RRF_K=60`) or legacy weighted linear fusion (`weighted`).
+   - Supports multi-query merging across decomposed subqueries.
+   - Revalidates every candidate against PostgreSQL (`documents.user_id == current_user.id` and `documents.status = 'ready'`) before reranking or generation.
+2. **Stage 2 — Reranking** (`app/retrieval/reranker/`)
+   - `base.py`: `BaseReranker` abstraction with async `arerank()` via `asyncio.to_thread` (non-blocking for FastAPI).
+   - `cross_encoder.py`: Local CPU-compatible Sentence Transformers cross-encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) with thread-safe model caching, batch inference, timeout enforcement, calibrated default score thresholds (`-2.0` raw logits for `ms-marco`), and fallback to Stage 1 ordering.
+   - `mock.py`: Deterministic offline reranker (`[0, 1]` normalized scores) for testing.
+   - `factory.py`: Cached `RerankerFactory` supporting `cross_encoder`, `mock`, and `none`.
+   - Automatically skips reranking when Stage 1 returns zero candidates.
+
+### Agentic RAG Workflow (`app/agent/agentic/`)
+
+```mermaid
+flowchart TD
+    Start([START]) --> Analyze["1. Query Analyzer"]
+    Analyze -->|"ambiguous"| Final["12. Final Response"]
+    Analyze -->|"clear"| Rewrite["2. Query Rewriter"]
+    Rewrite -->|"complex"| Decompose["3. Query Decomposer"]
+    Rewrite -->|"simple"| Router["4. Retrieval Router"]
+    Decompose --> Router
+    Router --> Retrieve["5. Retriever (User-Isolated)"]
+    Retrieve --> Rerank["6. Reranker (CPU / Mock)"]
+    Rerank --> Grade["7. Document Grader"]
+    Grade -->|"sufficient"| Generate["9. Answer Generator"]
+    Grade -->|"irrelevant / incomplete (budget left)"| Refine["8. Retrieval Refinement"]
+    Refine --> Retrieve
+    Grade -->|"exhausted"| Final
+    Generate --> Ground["10. Grounding Evaluator"]
+    Ground -->|"grounded"| AnsEval["11. Answer Evaluator"]
+    Ground -->|"unsupported (retries left)"| Generate
+    Ground -->|"exhausted"| Final
+    AnsEval -->|"complete"| Final
+    AnsEval -->|"incomplete (budget left)"| Refine
+    Final --> End([END])
+```
+
+### New Project Structure
+
+```text
+app/
+├── retrieval/
+│   ├── ownership.py              # PostgreSQL ownership & readiness revalidation
+│   └── reranker/
+│       ├── __init__.py
+│       ├── base.py               # BaseReranker ABC + async arerank helper
+│       ├── cross_encoder.py      # Local Sentence Transformers cross-encoder
+│       ├── factory.py            # Thread-safe cached RerankerFactory
+│       ├── mock.py               # Deterministic offline reranker
+│       └── models.py             # RerankResult & RerankResponse
+└── agent/
+    └── agentic/
+        ├── __init__.py
+        ├── graph.py              # 12-node compiled StateGraph
+        ├── models.py             # Typed Pydantic decision models & AgenticRAGResult
+        ├── nodes.py              # All 12 LangGraph nodes
+        ├── prompts.py            # Guarded structured JSON prompts
+        ├── runner.py             # AgenticRAGRunner (timeouts, memory, telemetry)
+        └── state.py              # AgenticRAGState TypedDict
+```
+
+### Additional Configuration Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `RERANKER_ENABLED` | `true` | Enable Stage 2 reranking. |
+| `RERANKER_PROVIDER` | `cross_encoder` | `cross_encoder`, `mock`, or `none`. |
+| `RERANKER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Cross-encoder model ID. |
+| `RERANKER_DEVICE` | `cpu` | Device (`cpu`, `cuda`, `mps`). |
+| `RERANKER_BATCH_SIZE` | `16` | Batch size for cross-encoder scoring. |
+| `RERANKER_TOP_K` | `5` | Top chunks retained after reranking. |
+| `RERANKER_TIMEOUT_SECONDS` | `15.0` | Timeout before fallback to Stage 1 order. |
+| `RERANKER_MIN_RELEVANCE_SCORE` | `None` | Optional calibrated threshold override. |
+| `RERANKER_FALLBACK_ON_ERROR` | `true` | Fall back to hybrid order on error/timeout. |
+| `RETRIEVAL_CANDIDATE_K` | `20` | Stage 1 candidate depth per retriever. |
+| `RETRIEVAL_FUSION_STRATEGY` | `rrf` | `rrf` or `weighted`. |
+| `RRF_K` | `60` | Smoothing constant for RRF. |
+| `MAX_RAG_CONTEXT_CHARS` | `8000` | Character budget for assembled context. |
+| `AGENTIC_RAG_ENABLED` | `true` | Enable Agentic RAG workflow by default. |
+| `MAX_RETRIEVAL_ITERATIONS` | `3` | Max retrieval/refinement passes. |
+| `MAX_ANSWER_RETRIES` | `2` | Max generation retries on grounding failure. |
+| `MAX_SUBQUERIES` | `3` | Max subqueries for complex decomposition. |
+| `RAG_EXECUTION_TIMEOUT_SECONDS` | `120.0` | End-to-end workflow timeout. |
+| `MIN_GROUNDING_SCORE` | `0.5` | Minimum grounding score for acceptance. |
+
+### Comparative RAG Evaluation
+
+Run the extended evaluation suite across all 6 configurations (`vector_only`, `keyword_only`, `hybrid_weighted`, `hybrid_rrf`, `hybrid_rrf_rerank`, `agentic_rag`):
+
+```bash
+# Single configuration benchmark
+python3 -m app.rag.evaluation
+
+# Compare all 6 configurations (Recall@K, Precision@K, MRR, NDCG@K, Hit Rate,
+# Context Relevance/Precision, Faithfulness, Answer Correctness, Citation
+# Validity/Accuracy, Retrieval/Reranking Latency, Token Usage)
+python3 -m app.rag.evaluation --compare
+```
+
+*(Actual benchmark numbers are produced dynamically when you run the command against your local PostgreSQL instance; no results are hardcoded or fabricated.)*
+
+### Extended API Options
+
+Both `POST /agent/chat` and `POST /documents/query` preserve full backward compatibility and accept optional overrides:
+- `POST /agent/chat`: optional `"agentic_rag": true | false`
+- `POST /documents/query`: optional `"agentic_rag"`, `"rerank"`, `"fusion_strategy"` (`"rrf"` | `"weighted"`)
+
+Responses include optional metadata: `retrieval_strategy`, `retrieved_candidate_count`, `reranked_candidate_count`, `retrieval_iterations`, `grounding_status`, `relevance_scores`, `execution_duration_ms`, `execution_status`, and `status_steps`.
+
+### Additional Tests
+
+```bash
+pytest tests/test_reranker.py tests/test_hybrid_rrf.py tests/test_agentic_rag.py tests/test_evaluation_metrics.py
+```
+
+---
+
 ## Troubleshooting
 
 ### 1. Database Connection Refused

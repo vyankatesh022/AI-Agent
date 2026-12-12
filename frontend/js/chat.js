@@ -90,8 +90,9 @@ class ChatService {
    * @param {string|null} [provider=null] - Optional LLM provider override.
    * @param {string|null} [model=null] - Optional LLM model override.
    * @param {string|null} [imageDataUrl=null] - Optional base64 data URL for multimodal input.
+   * @param {boolean|null} [agenticRag=null] - Optional Agentic RAG toggle override.
    */
-  async sendMessage(text, provider = null, model = null, imageDataUrl = null) {
+  async sendMessage(text, provider = null, model = null, imageDataUrl = null, agenticRag = null) {
     const trimmedText = (text || "").trim();
     if (!this.currentConversationId || (!trimmedText && !imageDataUrl) || this.isSending) {
       return;
@@ -111,8 +112,25 @@ class ChatService {
     this.messages.push(optimisticUserMsg);
     this.appendMessageToDom(optimisticUserMsg);
 
-    // 2. Append typing indicator
-    const typingIndicatorEl = this._showTypingIndicator();
+    // 2. Append typing indicator with live user-safe status cycle
+    const statusLabels = agenticRag
+      ? [
+          "Analyzing question",
+          "Searching documents",
+          "Reranking sources",
+          "Refining search",
+          "Verifying answer",
+          "Generating response",
+        ]
+      : ["Searching documents", "Generating response"];
+    const typingIndicatorEl = this._showTypingIndicator(statusLabels[0]);
+    let statusIdx = 0;
+    const statusTimer = setInterval(() => {
+      const labelEl = typingIndicatorEl?.querySelector(".rag-status-text");
+      if (!labelEl) return;
+      statusIdx = Math.min(statusIdx + 1, statusLabels.length - 1);
+      labelEl.textContent = statusLabels[statusIdx];
+    }, 1800);
     this._scrollToBottom();
 
     // 3. Clear message input
@@ -132,6 +150,7 @@ class ChatService {
       }
       if (provider) payload.provider = provider;
       if (model) payload.model = model;
+      if (typeof agenticRag === "boolean") payload.agentic_rag = agenticRag;
 
       const response = await api.post("/agent/chat", payload);
 
@@ -143,6 +162,7 @@ class ChatService {
       }
 
       // Remove typing indicator
+      clearInterval(statusTimer);
       if (typingIndicatorEl && typingIndicatorEl.parentNode) {
         typingIndicatorEl.parentNode.removeChild(typingIndicatorEl);
       }
@@ -157,12 +177,19 @@ class ChatService {
         model: response.model,
         citations: response.citations,
         sources: response.sources,
+        retrieval_strategy: response.retrieval_strategy,
+        retrieved_candidate_count: response.retrieved_candidate_count,
+        reranked_candidate_count: response.reranked_candidate_count,
+        retrieval_iterations: response.retrieval_iterations,
+        grounding_status: response.grounding_status,
+        execution_duration_ms: response.execution_duration_ms,
         created_at: new Date().toISOString(),
       };
       this.messages.push(assistantMsg);
       this.appendMessageToDom(assistantMsg);
     } catch (err) {
       // Remove typing indicator
+      clearInterval(statusTimer);
       if (typingIndicatorEl && typingIndicatorEl.parentNode) {
         typingIndicatorEl.parentNode.removeChild(typingIndicatorEl);
       }
@@ -289,6 +316,31 @@ class ChatService {
       bubble.appendChild(citationsBox);
     }
 
+    // Concise RAG execution metadata (strategy, grounding, iterations, latency)
+    if (
+      msg.retrieval_strategy ||
+      msg.grounding_status ||
+      typeof msg.retrieval_iterations === "number"
+    ) {
+      const metaBar = document.createElement("div");
+      metaBar.className = "rag-meta-bar";
+      const parts = [];
+      if (msg.retrieval_strategy) {
+        parts.push(`Strategy: ${msg.retrieval_strategy.replace("_", " ")}`);
+      }
+      if (typeof msg.retrieval_iterations === "number" && msg.retrieval_iterations > 0) {
+        parts.push(`Pass${msg.retrieval_iterations > 1 ? "es" : ""}: ${msg.retrieval_iterations}`);
+      }
+      if (msg.grounding_status) {
+        parts.push(`Status: ${msg.grounding_status.replace("_", " ")}`);
+      }
+      if (typeof msg.execution_duration_ms === "number" && msg.execution_duration_ms > 0) {
+        parts.push(`${(msg.execution_duration_ms / 1000).toFixed(1)}s`);
+      }
+      metaBar.textContent = parts.join(" • ");
+      bubble.appendChild(metaBar);
+    }
+
     wrapper.appendChild(bubble);
 
     row.appendChild(avatar);
@@ -329,8 +381,14 @@ class ChatService {
       const tag = c.source_id ? `[${c.source_id}]` : `[${idx + 1}]`;
       const filename = c.filename || "document.pdf";
       const page = c.page_number ? ` — Page ${c.page_number}` : "";
+      const scoreSuffix =
+        typeof c.rerank_score === "number"
+          ? ` (score ${c.rerank_score.toFixed(2)})`
+          : typeof c.relevance_score === "number"
+          ? ` (rel ${c.relevance_score.toFixed(2)})`
+          : "";
 
-      header.textContent = `${tag} ${filename}${page}`;
+      header.textContent = `${tag} ${filename}${page}${scoreSuffix}`;
       card.appendChild(header);
 
       if (c.snippet) {
@@ -348,10 +406,10 @@ class ChatService {
   }
 
   /**
-   * Show animated typing indicator row.
+   * Show animated typing indicator row with safe status label.
    * @private
    */
-  _showTypingIndicator() {
+  _showTypingIndicator(statusText = "Generating response") {
     const container = document.getElementById("chat-messages");
     if (!container) return null;
 
@@ -368,6 +426,11 @@ class ChatService {
     const indicator = document.createElement("div");
     indicator.className = "typing-indicator";
     indicator.innerHTML = `<div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
+
+    const statusSpan = document.createElement("span");
+    statusSpan.className = "rag-status-text";
+    statusSpan.textContent = statusText;
+    indicator.appendChild(statusSpan);
 
     bubble.appendChild(indicator);
     row.appendChild(avatar);

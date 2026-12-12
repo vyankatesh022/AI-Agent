@@ -57,4 +57,19 @@ coverage/
 /documents/
 *.pdf
 *.faiss
+*.npy
+
+# Local ML / reranker model caches and weights
+.huggingface/
+hf_cache/
+models_cache/
+sentence_transformers_cache/
+*.safetensors
+*.pt
+*.pth
+
+# Evaluation reports and outputs
+evaluation_reports/
+eval_reports/
+*.eval.json
 

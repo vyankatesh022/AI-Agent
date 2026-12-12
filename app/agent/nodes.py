@@ -6,12 +6,14 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.agent.agentic.runner import AgenticRAGRunner
 from app.agent.prompts import (
     INTENT_CLASSIFICATION_PROMPT,
     SYSTEM_PROMPT,
     TOOL_SYNTHESIS_PROMPT,
 )
 from app.agent.state import AgentState
+from app.config import get_settings
 from app.llm.base import BaseLLMProvider
 from app.memory.service import ConversationMemoryService
 from app.rag.pipeline import RAGPipeline
@@ -106,9 +108,22 @@ async def classify_intent_node(
         return {"intent": "document_search"}
 
     try:
+        # Include recent conversation snippet so follow-ups like "What about sick leave?"
+        # or "Compare both policies" are routed contextually instead of only by keywords.
+        recent_history = list(state.get("messages", []))[-6:-1]
+        history_text = "\n".join(
+            f"{m.get('role', 'user').upper()}: {str(m.get('content', ''))[:200]}"
+            for m in recent_history
+            if m.get("content")
+        )
+        user_payload = (
+            f"Recent conversation:\n{history_text}\n\nLatest query to classify:\n{user_query}"
+            if history_text
+            else f"Query to classify:\n{user_query}"
+        )
         classification_prompt = [
             {"role": "system", "content": INTENT_CLASSIFICATION_PROMPT},
-            {"role": "user", "content": f"Query to classify:\n{user_query}"},
+            {"role": "user", "content": user_payload},
         ]
         raw_intent = await llm_provider.generate_response(
             messages=classification_prompt,
@@ -263,7 +278,7 @@ async def rag_node(
     retriever: Any | None = None,
     db: Session | None = None,
 ) -> dict[str, Any]:
-    """Execute grounded RAG workflow for document search queries."""
+    """Execute Agentic RAG (when enabled) or legacy single-pass RAG fallback."""
     user_id_str = state.get("user_id")
     if not user_id_str:
         return {
@@ -271,14 +286,52 @@ async def rag_node(
             "error": "Unauthenticated user in RAG node",
         }
 
+    messages = list(state.get("messages", []))
     user_query = ""
-    for msg in reversed(state.get("messages", [])):
-        if msg.get("role") == "user":
-            user_query = msg.get("content", "")
+    history_before_latest: list[dict[str, Any]] = []
+    for idx in range(len(messages) - 1, -1, -1):
+        if messages[idx].get("role") == "user":
+            user_query = messages[idx].get("content", "")
+            history_before_latest = messages[:idx]
             break
+
+    settings = get_settings()
+    use_agentic = state.get("agentic_rag")
+    if use_agentic is None:
+        use_agentic = settings.AGENTIC_RAG_ENABLED
 
     try:
         user_uuid = uuid.UUID(user_id_str)
+        if use_agentic:
+            runner = AgenticRAGRunner(retriever=retriever)
+            agentic_result = await runner.run(
+                user_id=user_uuid,
+                query=user_query,
+                llm_provider=llm_provider,
+                db=db,
+                conversation_id=state.get("conversation_id"),
+                conversation_history=history_before_latest,
+            )
+            citations_list = [
+                c.to_dict() if hasattr(c, "to_dict") else c
+                for c in agentic_result.citations
+            ]
+            return {
+                "final_response": agentic_result.response,
+                "citations": citations_list,
+                "sources": [s.to_dict() for s in agentic_result.sources],
+                "retrieval_strategy": agentic_result.retrieval_strategy,
+                "retrieved_candidate_count": agentic_result.retrieved_candidate_count,
+                "reranked_candidate_count": agentic_result.reranked_candidate_count,
+                "retrieval_iterations": agentic_result.retrieval_iterations,
+                "grounding_status": agentic_result.grounding_status,
+                "relevance_scores": agentic_result.relevance_scores,
+                "execution_duration_ms": agentic_result.execution_duration_ms,
+                "execution_status": agentic_result.execution_status,
+                "status_steps": agentic_result.status_steps,
+                "error": agentic_result.error,
+            }
+
         pipeline = RAGPipeline(retriever=retriever)
         rag_result = await pipeline.run(
             user_id=user_uuid,
@@ -293,6 +346,12 @@ async def rag_node(
             "final_response": rag_result.response,
             "citations": citations_list,
             "sources": [s.to_dict() for s in rag_result.sources],
+            "retrieval_strategy": "hybrid",
+            "retrieved_candidate_count": rag_result.retrieved_count,
+            "reranked_candidate_count": rag_result.retrieved_count,
+            "retrieval_iterations": 1,
+            "grounding_status": "grounded" if rag_result.citations else "abstained",
+            "execution_status": "completed",
             "error": None,
         }
     except Exception as exc:
@@ -302,5 +361,6 @@ async def rag_node(
                 "An error occurred while retrieving or searching through "
                 "your documents. Please try again."
             ),
+            "execution_status": "error",
             "error": str(exc),
         }

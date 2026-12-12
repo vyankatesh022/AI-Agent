@@ -2,7 +2,7 @@
 
 import json
 
-from app.rag.evaluation.evaluator import EvaluationReport
+from app.rag.evaluation.evaluator import ComparisonReport, EvaluationReport
 
 
 class EvaluationReportFormatter:
@@ -79,3 +79,42 @@ class EvaluationReportFormatter:
     def format_json(report: EvaluationReport) -> str:
         """Serialize report to JSON."""
         return json.dumps(report.to_dict(), indent=2)
+
+    @staticmethod
+    def format_comparison_markdown(comparison: ComparisonReport) -> str:
+        """Render comparative benchmark table across all configurations."""
+        lines = [
+            "# Comparative RAG Evaluation Report",
+            "",
+            f"**Dataset Size**: `{comparison.dataset_size}` cases",
+            "",
+            "| Config | Recall@K | Prec@K | MRR | NDCG@K | HitRate | Faith | CitVal | CitAcc | Ret(ms) | Rerank(ms) | Tokens | Status |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for r in comparison.configs:
+            lines.append(
+                f"| `{r.config_name}` | `{r.mean_recall_at_k:.2f}` | `{r.mean_precision_at_k:.2f}` | "
+                f"`{r.mrr:.2f}` | `{r.ndcg_at_k:.2f}` | `{r.hit_rate:.2f}` | "
+                f"`{r.faithfulness:.2f}` | `{r.citation_validity:.2f}` | `{r.citation_accuracy:.2f}` | "
+                f"`{r.avg_retrieval_latency_ms:.1f}` | `{r.avg_reranking_latency_ms:.1f}` | "
+                f"`{r.total_token_usage}` | {'PASS' if r.passed else 'FAIL'} |"
+            )
+        return "\n".join(lines)
+
+    @staticmethod
+    def format_comparison_console(comparison: ComparisonReport) -> str:
+        """Render compact console comparison report."""
+        header = (
+            f"{'Config':<20} {'R@K':>5} {'P@K':>5} {'MRR':>5} {'NDCG':>5} "
+            f"{'Hit':>5} {'Faith':>5} {'CitV':>5} {'RetMs':>6} {'RkMs':>6} {'Tok':>6}"
+        )
+        lines = ["=" * len(header), "COMPARATIVE RAG EVALUATION REPORT", "=" * len(header), header, "-" * len(header)]
+        for r in comparison.configs:
+            lines.append(
+                f"{r.config_name:<20} {r.mean_recall_at_k:>5.2f} {r.mean_precision_at_k:>5.2f} "
+                f"{r.mrr:>5.2f} {r.ndcg_at_k:>5.2f} {r.hit_rate:>5.2f} {r.faithfulness:>5.2f} "
+                f"{r.citation_validity:>5.2f} {r.avg_retrieval_latency_ms:>6.1f} "
+                f"{r.avg_reranking_latency_ms:>6.1f} {r.total_token_usage:>6d}"
+            )
+        lines.append("=" * len(header))
+        return "\n".join(lines)

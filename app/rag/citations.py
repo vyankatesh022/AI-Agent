@@ -17,6 +17,10 @@ class Citation:
     page_number: int
     chunk_index: int
     snippet: str
+    source_id: str = ""
+    chunk_id: str = ""
+    relevance_score: float | None = None
+    rerank_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -32,6 +36,34 @@ class SourceReference:
     page_number: int
     chunk_id: str
     snippet: str
+    chunk_index: int = 0
+    content: str = ""
+    relevance_score: float | None = None
+    rerank_score: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_id": self.source_id,
+            "document_id": self.document_id,
+            "filename": self.filename,
+            "page_number": self.page_number,
+            "chunk_id": self.chunk_id,
+            "chunk_index": self.chunk_index,
+            "snippet": self.snippet,
+            "relevance_score": self.relevance_score,
+            "rerank_score": self.rerank_score,
+        }
+
+
+@dataclass
+class ClaimGroundingResult:
+    """Sentence-level verification distinguishing citation existence from claim support."""
+
+    claim: str
+    cited_ids: list[str]
+    supported: bool
+    overlap_score: float
+    supporting_source_ids: list[str]
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -45,6 +77,9 @@ class CitationValidationResult:
     valid_citations: list[str]
     invalid_citations: list[str]
     cleaned_text: str
+    unsupported_citations: list[str] | None = None
+    grounding_score: float | None = None
+    claim_results: list[dict[str, Any]] | None = None
 
     @property
     def is_valid(self) -> bool:
@@ -199,3 +234,127 @@ class CitationValidator:
             invalid_citations=invalid_citations,
             cleaned_text=cleaned_text.strip(),
         )
+
+    @classmethod
+    def _content_tokens(cls, text: str) -> set[str]:
+        stop = {
+            "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
+            "in", "on", "at", "to", "of", "for", "with", "by", "as", "and", "or",
+            "but", "if", "that", "this", "it", "from", "into", "about", "their",
+            "there", "which", "when", "where", "while", "also", "have", "has",
+            "had", "can", "may", "will", "would", "could", "should", "must",
+        }
+        words = re.findall(r"[a-z0-9]+", (text or "").lower())
+        return {w for w in words if len(w) > 2 and w not in stop}
+
+    @classmethod
+    def verify_claim_grounding(
+        cls,
+        text: str,
+        source_map: dict[str, SourceReference],
+        min_claim_overlap: float = 0.25,
+    ) -> CitationValidationResult:
+        """Validate citation existence AND verify each cited claim overlaps its source.
+
+        Distinguishes:
+        - citation existence (`valid_citations` vs `invalid_citations`)
+        - citation relevance / support (`unsupported_citations` & `claim_results`)
+        - claim grounding (`grounding_score`)
+        """
+        base = cls.validate_citations(text=text, source_map=source_map)
+        if not base.cleaned_text or not source_map:
+            base.unsupported_citations = []
+            base.grounding_score = 1.0 if "could not find" in (text or "").lower() else 0.0
+            base.claim_results = []
+            return base
+
+        # Abstention statements need no citations
+        lower_text = base.cleaned_text.lower()
+        abstention_phrases = (
+            "could not find",
+            "don't have enough information",
+            "do not have enough information",
+            "insufficient evidence",
+            "not mentioned in your",
+        )
+        if any(phrase in lower_text for phrase in abstention_phrases) and not base.valid_citations:
+            base.unsupported_citations = []
+            base.grounding_score = 1.0
+            base.claim_results = []
+            return base
+
+        norm_map = {k.upper(): v for k, v in source_map.items()}
+        source_tokens = {
+            sid: cls._content_tokens(ref.content or ref.snippet)
+            for sid, ref in norm_map.items()
+        }
+
+        sentences = [
+            s.strip()
+            for s in re.split(r"(?<=[.!?])\s+|\n+", base.cleaned_text)
+            if s.strip()
+        ]
+        claim_results: list[ClaimGroundingResult] = []
+        unsupported_tags: set[str] = set()
+        supported_claims = 0
+
+        for sentence in sentences:
+            cited_in_sentence = list(
+                dict.fromkeys(m.upper() for m in cls.SOURCE_ID_PATTERN.findall(sentence))
+            )
+            plain_sentence = cls.SOURCE_ID_PATTERN.sub("", sentence).strip()
+            claim_toks = cls._content_tokens(plain_sentence)
+            if len(claim_toks) < 2:
+                continue
+
+            if cited_in_sentence:
+                best_overlap = 0.0
+                supporting_ids: list[str] = []
+                for sid in cited_in_sentence:
+                    src_toks = source_tokens.get(sid, set())
+                    if not src_toks:
+                        unsupported_tags.add(sid)
+                        continue
+                    overlap = len(claim_toks & src_toks) / len(claim_toks)
+                    best_overlap = max(best_overlap, overlap)
+                    if overlap >= min_claim_overlap:
+                        supporting_ids.append(sid)
+                    else:
+                        unsupported_tags.add(sid)
+                is_supported = len(supporting_ids) > 0
+            else:
+                # Uncited factual claim: check whether any authorized source supports it
+                best_overlap = 0.0
+                supporting_ids = []
+                for sid, src_toks in source_tokens.items():
+                    if not src_toks:
+                        continue
+                    overlap = len(claim_toks & src_toks) / len(claim_toks)
+                    if overlap > best_overlap:
+                        best_overlap = overlap
+                    if overlap >= min_claim_overlap:
+                        supporting_ids.append(sid)
+                is_supported = best_overlap >= max(min_claim_overlap, 0.35)
+
+            if is_supported:
+                supported_claims += 1
+
+            claim_results.append(
+                ClaimGroundingResult(
+                    claim=plain_sentence,
+                    cited_ids=cited_in_sentence,
+                    supported=is_supported,
+                    overlap_score=round(best_overlap, 4),
+                    supporting_source_ids=supporting_ids,
+                )
+            )
+
+        grounding_score = (
+            supported_claims / len(claim_results) if claim_results else 0.0
+        )
+
+        # Keep only sources that were actually cited and exist
+        base.unsupported_citations = sorted(unsupported_tags)
+        base.grounding_score = round(grounding_score, 4)
+        base.claim_results = [cr.to_dict() for cr in claim_results]
+        return base

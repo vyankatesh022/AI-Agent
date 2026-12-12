@@ -43,15 +43,19 @@ class ContextBuilder:
                 filename = item.filename
                 page_num = item.page_number
                 chunk_id = item.chunk_id
+                chunk_idx = item.chunk_index
                 content = item.content.strip()
                 score = item.combined_score
+                rerank_score = item.rerank_score
             else:
                 chunk_meta, score = item
                 doc_id = str(chunk_meta.get("document_id", ""))
                 filename = chunk_meta.get("filename", "unknown.pdf")
                 page_num = int(chunk_meta.get("page_number", 1))
                 chunk_id = str(chunk_meta.get("chunk_id", ""))
+                chunk_idx = int(chunk_meta.get("chunk_index", 0))
                 content = chunk_meta.get("text", "").strip()
+                rerank_score = None
 
             snippet = content[:150] + "..." if len(content) > 150 else content
             ref = SourceReference(
@@ -60,14 +64,25 @@ class ContextBuilder:
                 filename=filename,
                 page_number=page_num,
                 chunk_id=chunk_id,
+                chunk_index=chunk_idx,
                 snippet=snippet,
+                content=content,
+                relevance_score=round(float(score), 4),
+                rerank_score=round(float(rerank_score), 4)
+                if rerank_score is not None
+                else None,
             )
 
+            score_line = (
+                f"Relevance: {score:.2f} | Rerank Score: {rerank_score:.2f}\n"
+                if rerank_score is not None
+                else f"Relevance: {score:.2f}\n"
+            )
             block = (
                 f"[DOCUMENT SOURCE {source_id}]\n"
                 f"Document: {filename}\n"
                 f"Page: {page_num}\n"
-                f"Relevance: {score:.2f}\n"
+                f"{score_line}"
                 f"Content:\n{content}\n"
             )
 

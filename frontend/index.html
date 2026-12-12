@@ -92,6 +92,11 @@
             <h2 id="chat-conversation-title">Select or start a chat</h2>
           </div>
           <div class="chat-header-actions" style="display: flex; align-items: center; gap: 8px;">
+            <label for="rag-mode-select" class="sr-only">RAG Mode</label>
+            <select id="rag-mode-select" class="form-input form-select rag-mode-select" title="Select document retrieval mode">
+              <option value="agentic" selected>Agentic RAG</option>
+              <option value="standard">Standard RAG</option>
+            </select>
             <span class="badge badge-info" title="Multimodal Vision AI Agent">Vision AI</span>
           </div>
         </div>

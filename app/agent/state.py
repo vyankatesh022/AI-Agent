@@ -26,3 +26,14 @@ class AgentState(TypedDict):
     citations: list[dict[str, Any]] | None
     sources: list[dict[str, Any]] | None
     image: str | None
+    # Optional Agentic RAG runtime options & metadata (backward compatible)
+    agentic_rag: bool | None
+    retrieval_strategy: str | None
+    retrieved_candidate_count: int | None
+    reranked_candidate_count: int | None
+    retrieval_iterations: int | None
+    grounding_status: str | None
+    relevance_scores: list[float] | None
+    execution_duration_ms: float | None
+    execution_status: str | None
+    status_steps: list[str] | None

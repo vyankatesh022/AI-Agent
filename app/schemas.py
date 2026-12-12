@@ -96,6 +96,10 @@ class AgentChatRequest(BaseModel):
         default=None,
         description="Optional model override from the approved model allowlist",
     )
+    agentic_rag: bool | None = Field(
+        default=None,
+        description="Optional override enabling or disabling Agentic RAG for this request",
+    )
 
     @model_validator(mode="after")
     def validate_content_presence(self) -> "AgentChatRequest":
@@ -116,6 +120,15 @@ class AgentChatResponse(BaseModel):
     model: str
     citations: list[dict[str, Any]] | None = None
     sources: list[dict[str, Any]] | None = None
+    retrieval_strategy: str | None = None
+    retrieved_candidate_count: int | None = None
+    reranked_candidate_count: int | None = None
+    retrieval_iterations: int | None = None
+    grounding_status: str | None = None
+    relevance_scores: list[float] | None = None
+    execution_duration_ms: float | None = None
+    execution_status: str | None = None
+    status_steps: list[str] | None = None
 
 
 class ProviderModels(BaseModel):
@@ -173,6 +186,18 @@ class RAGQueryRequest(BaseModel):
         default=None, description="Optional LLM provider override"
     )
     model: str | None = Field(default=None, description="Optional LLM model override")
+    agentic_rag: bool | None = Field(
+        default=None,
+        description="Optional override enabling or disabling Agentic RAG",
+    )
+    rerank: bool | None = Field(
+        default=None,
+        description="Optional override enabling or disabling cross-encoder reranking",
+    )
+    fusion_strategy: str | None = Field(
+        default=None,
+        description="Optional fusion strategy override ('rrf' or 'weighted')",
+    )
 
 
 class RAGQueryResponse(BaseModel):
@@ -186,3 +211,12 @@ class RAGQueryResponse(BaseModel):
     retrieval_mode: str = "hybrid"
     provider: str
     model: str
+    retrieval_strategy: str | None = None
+    retrieved_candidate_count: int | None = None
+    reranked_candidate_count: int | None = None
+    retrieval_iterations: int | None = None
+    grounding_status: str | None = None
+    relevance_scores: list[float] | None = None
+    execution_duration_ms: float | None = None
+    execution_status: str | None = None
+    status_steps: list[str] | None = None

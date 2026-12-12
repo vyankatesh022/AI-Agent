@@ -63,6 +63,8 @@ class KeywordRetriever:
             FROM document_chunks dc
             JOIN documents d ON d.id = dc.document_id
             WHERE dc.user_id = :user_id
+              AND d.user_id = :user_id
+              AND d.status = 'ready'
               AND (
                   dc.search_vector @@ plainto_tsquery('english', :query)
                   OR dc.content ILIKE :exact_like

@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.agent.agentic.runner import AgenticRAGRunner
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -15,6 +16,7 @@ from app.llm.factory import LLMFactory
 from app.models import Document, User
 from app.observability import log_security_event
 from app.rag.pipeline import RAGPipeline
+from app.retrieval.hybrid import HybridRetriever
 from app.schemas import (
     DocumentListResponse,
     DocumentResponse,
@@ -178,6 +180,9 @@ def delete_document(
     "/query",
     response_model=RAGQueryResponse,
     summary="Perform a direct grounded RAG query over user documents",
+    dependencies=[
+        Depends(RateLimitChecker("rag_query", "RATE_LIMIT_AGENT_PER_MINUTE", "user"))
+    ],
 )
 async def query_documents(
     payload: RAGQueryRequest,
@@ -185,7 +190,7 @@ async def query_documents(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RAGQueryResponse:
-    """Query user documents with semantic retrieval, LLM synthesis, and citations."""
+    """Query user documents with two-stage hybrid retrieval, optional Agentic RAG, and citations."""
     target_provider = (payload.provider or settings.LLM_PROVIDER).strip().lower()
     if target_provider not in LLMFactory.SUPPORTED_PROVIDERS:
         raise HTTPException(
@@ -206,6 +211,12 @@ async def query_documents(
                 ),
             )
 
+    if payload.fusion_strategy and payload.fusion_strategy.lower() not in {"rrf", "weighted"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported fusion_strategy. Allowed: ['rrf', 'weighted']",
+        )
+
     try:
         llm_provider = LLMFactory.create_provider(
             provider_name=target_provider,
@@ -218,7 +229,49 @@ async def query_documents(
             detail="Language model provider is not properly configured.",
         ) from exc
 
-    pipeline = RAGPipeline()
+    use_agentic = (
+        payload.agentic_rag
+        if payload.agentic_rag is not None
+        else settings.AGENTIC_RAG_ENABLED
+    )
+    retriever = HybridRetriever(
+        fusion_strategy=payload.fusion_strategy,
+        rerank_enabled=payload.rerank,
+        db_session=db,
+    )
+
+    if use_agentic:
+        runner = AgenticRAGRunner(retriever=retriever)
+        agentic_result = await runner.run(
+            user_id=current_user.id,
+            query=payload.query,
+            llm_provider=llm_provider,
+            top_k=payload.top_k,
+            db=db,
+            rerank=payload.rerank,
+            fusion_strategy=payload.fusion_strategy,
+        )
+        return RAGQueryResponse(
+            query=payload.query,
+            response=agentic_result.response,
+            citations=[c.to_dict() for c in agentic_result.citations],
+            sources=[s.to_dict() for s in agentic_result.sources],
+            retrieved_count=agentic_result.retrieved_count,
+            retrieval_mode=agentic_result.retrieval_mode,
+            provider=llm_provider.provider_name,
+            model=llm_provider.model_name,
+            retrieval_strategy=agentic_result.retrieval_strategy,
+            retrieved_candidate_count=agentic_result.retrieved_candidate_count,
+            reranked_candidate_count=agentic_result.reranked_candidate_count,
+            retrieval_iterations=agentic_result.retrieval_iterations,
+            grounding_status=agentic_result.grounding_status,
+            relevance_scores=agentic_result.relevance_scores,
+            execution_duration_ms=agentic_result.execution_duration_ms,
+            execution_status=agentic_result.execution_status,
+            status_steps=agentic_result.status_steps,
+        )
+
+    pipeline = RAGPipeline(retriever=retriever)
     result = await pipeline.run(
         user_id=current_user.id,
         query=payload.query,
@@ -238,4 +291,10 @@ async def query_documents(
         retrieval_mode=result.retrieval_mode,
         provider=llm_provider.provider_name,
         model=llm_provider.model_name,
+        retrieval_strategy="hybrid",
+        retrieved_candidate_count=result.retrieved_count,
+        reranked_candidate_count=result.retrieved_count,
+        retrieval_iterations=1,
+        grounding_status="grounded" if result.citations else "abstained",
+        execution_status="completed",
     )

@@ -27,6 +27,8 @@ faiss-cpu>=1.9.0
 pypdf>=5.0.0
 langchain-text-splitters>=0.3.0
 numpy>=1.26.0
+# Optional local cross-encoder reranking (CPU-compatible)
+sentence-transformers>=3.0.0
 
 # Testing & Code Quality
 pytest>=8.0.0

@@ -138,6 +138,111 @@ class Settings(BaseSettings):
         le=1.0,
         description="Weight given to normalized keyword search score",
     )
+    RETRIEVAL_CANDIDATE_K: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        description="Initial candidate retrieval depth per stage before fusion/reranking",
+    )
+    RETRIEVAL_FUSION_STRATEGY: str = Field(
+        default="rrf",
+        description="Hybrid fusion strategy: 'rrf' (Reciprocal Rank Fusion) or 'weighted'",
+    )
+    RRF_K: int = Field(
+        default=60,
+        ge=1,
+        le=1000,
+        description="Smoothing constant k for Reciprocal Rank Fusion",
+    )
+    MAX_RAG_CONTEXT_CHARS: int = Field(
+        default=8000,
+        ge=1000,
+        le=32000,
+        description="Maximum character budget for assembled RAG document context",
+    )
+
+    # Reranker Settings
+    RERANKER_ENABLED: bool = Field(
+        default=True,
+        description="Enable second-stage cross-encoder reranking",
+    )
+    RERANKER_PROVIDER: str = Field(
+        default="cross_encoder",
+        description="Reranker provider: 'cross_encoder', 'mock', or 'none'",
+    )
+    RERANKER_MODEL: str = Field(
+        default="cross-encoder/ms-marco-MiniLM-L-6-v2",
+        description="Model identifier for the configured reranking provider",
+    )
+    RERANKER_DEVICE: str = Field(
+        default="cpu",
+        description="Execution device for local reranking ('cpu', 'cuda', or 'mps')",
+    )
+    RERANKER_BATCH_SIZE: int = Field(
+        default=16,
+        ge=1,
+        le=128,
+        description="Batch size for cross-encoder reranking inference",
+    )
+    RERANKER_TOP_K: int = Field(
+        default=5,
+        ge=1,
+        le=50,
+        description="Maximum top-ranked chunks retained after reranking",
+    )
+    RERANKER_TIMEOUT_SECONDS: float = Field(
+        default=15.0,
+        ge=1.0,
+        le=120.0,
+        description="Timeout in seconds for reranking execution before fallback",
+    )
+    RERANKER_MIN_RELEVANCE_SCORE: float | None = Field(
+        default=None,
+        description=(
+            "Optional relevance threshold calibrated for the selected reranker. "
+            "When None, the selected provider's calibrated default is used."
+        ),
+    )
+    RERANKER_FALLBACK_ON_ERROR: bool = Field(
+        default=True,
+        description="Fall back to Stage 1 hybrid ranking if reranking fails or times out",
+    )
+
+    # Agentic RAG Workflow Settings
+    AGENTIC_RAG_ENABLED: bool = Field(
+        default=True,
+        description="Enable bounded multi-step Agentic RAG workflow by default",
+    )
+    MAX_RETRIEVAL_ITERATIONS: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        description="Maximum retrieval and refinement iterations per Agentic RAG run",
+    )
+    MAX_ANSWER_RETRIES: int = Field(
+        default=2,
+        ge=0,
+        le=5,
+        description="Maximum answer regeneration retries when grounding check fails",
+    )
+    MAX_SUBQUERIES: int = Field(
+        default=3,
+        ge=1,
+        le=6,
+        description="Maximum subqueries created when decomposing complex questions",
+    )
+    RAG_EXECUTION_TIMEOUT_SECONDS: float = Field(
+        default=120.0,
+        ge=5.0,
+        le=300.0,
+        description="End-to-end timeout in seconds for an Agentic RAG workflow execution",
+    )
+    MIN_GROUNDING_SCORE: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Minimum claim grounding score required before accepting an answer",
+    )
 
     # Conversation Memory Settings
     MAX_CONVERSATION_MESSAGES: int = Field(
@@ -260,6 +365,42 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"Unsupported LLM_PROVIDER '{v}'. "
                 f"Supported providers: {', '.join(sorted(valid_providers))}"
+            )
+        return normalized
+
+    @field_validator("RETRIEVAL_FUSION_STRATEGY")
+    @classmethod
+    def validate_fusion_strategy(cls, v: str) -> str:
+        valid_strategies = {"rrf", "weighted"}
+        normalized = v.strip().lower()
+        if normalized not in valid_strategies:
+            raise ValueError(
+                f"Unsupported RETRIEVAL_FUSION_STRATEGY '{v}'. "
+                f"Supported strategies: {', '.join(sorted(valid_strategies))}"
+            )
+        return normalized
+
+    @field_validator("RERANKER_PROVIDER")
+    @classmethod
+    def validate_reranker_provider(cls, v: str) -> str:
+        valid_providers = {"cross_encoder", "mock", "none"}
+        normalized = v.strip().lower()
+        if normalized not in valid_providers:
+            raise ValueError(
+                f"Unsupported RERANKER_PROVIDER '{v}'. "
+                f"Supported providers: {', '.join(sorted(valid_providers))}"
+            )
+        return normalized
+
+    @field_validator("RERANKER_DEVICE")
+    @classmethod
+    def validate_reranker_device(cls, v: str) -> str:
+        valid_devices = {"cpu", "cuda", "mps"}
+        normalized = v.strip().lower()
+        if normalized not in valid_devices:
+            raise ValueError(
+                f"Unsupported RERANKER_DEVICE '{v}'. "
+                f"Supported devices: {', '.join(sorted(valid_devices))}"
             )
         return normalized
 
