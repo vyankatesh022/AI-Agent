@@ -18,7 +18,11 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         settings = get_settings()
-        max_bytes = settings.MAX_REQUEST_SIZE_MB * 1024 * 1024
+        limit_mb = settings.MAX_REQUEST_SIZE_MB
+        if request.url.path == "/speech/transcribe":
+            # Allow audio upload limit plus small multipart envelope overhead
+            limit_mb = max(limit_mb, settings.MAX_AUDIO_SIZE_MB + 2)
+        max_bytes = limit_mb * 1024 * 1024
 
         content_length = request.headers.get("content-length")
         if content_length:
@@ -36,7 +40,7 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
                         content={
                             "detail": (
                                 f"Payload exceeds maximum allowed size of "
-                                f"{settings.MAX_REQUEST_SIZE_MB}MB."
+                                f"{limit_mb}MB."
                             ),
                             "error_code": "VALIDATION_ERROR",
                         },

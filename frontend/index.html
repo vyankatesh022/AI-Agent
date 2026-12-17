@@ -97,6 +97,14 @@
               <option value="agentic" selected>Agentic RAG</option>
               <option value="standard">Standard RAG</option>
             </select>
+            <button id="voice-settings-btn" class="btn btn-icon btn-sm" type="button" aria-label="Voice settings" title="Voice & Speech settings">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+            </button>
             <span class="badge badge-info" title="Multimodal Vision AI Agent">Vision AI</span>
           </div>
         </div>
@@ -144,7 +152,28 @@
             <span class="badge badge-info">PDF</span>
           </div>
 
+          <!-- Active Voice Recording / Transcription Bar -->
+          <div id="voice-recording-bar" class="voice-recording-bar" style="display: none;" role="status" aria-live="polite">
+            <div class="voice-bar-left">
+              <span class="voice-live-dot" aria-hidden="true"></span>
+              <span id="voice-recording-status" class="voice-status-text">Listening…</span>
+              <span id="voice-recording-timer" class="voice-timer">00:00</span>
+            </div>
+            <div id="voice-waveform" class="voice-waveform" aria-hidden="true">
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+              <span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span>
+            </div>
+            <div class="voice-bar-actions">
+              <button id="voice-pause-btn" class="btn btn-secondary btn-sm" type="button" style="display: none;">Pause</button>
+              <button id="voice-stop-btn" class="btn btn-primary btn-sm" type="button">Stop</button>
+              <button id="voice-cancel-btn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+            </div>
+          </div>
+
           <div class="chat-input-wrapper">
+            <!-- Hidden Audio File Input for Speech Transcription -->
+            <input type="file" id="voice-audio-file-input" accept="audio/wav,audio/mpeg,audio/mp3,audio/webm,audio/mp4,audio/x-m4a,audio/ogg,.wav,.mp3,.webm,.m4a,.ogg" style="display: none;" aria-hidden="true">
+
             <!-- Hidden File Input for Image Upload -->
             <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" style="display: none;" aria-hidden="true">
 
@@ -182,6 +211,14 @@
               rows="1"
               aria-label="Your message"
             ></textarea>
+            <button id="voice-mic-btn" class="chat-attach-btn voice-mic-btn" type="button" data-state="idle" aria-label="Record voice message" title="Voice input (click to start/stop)">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+            </button>
             <button id="send-btn" class="chat-send-btn" aria-label="Send message" title="Send message (Enter)">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="22" y1="2" x2="11" y2="13"></line>
@@ -290,6 +327,74 @@
         <button type="button" id="compression-apply-btn" class="btn btn-primary" title="Attach optimized image">
           Use Optimized Image
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Voice & Speech Settings Modal -->
+  <div id="voice-settings-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="voice-modal-title" style="font-size: 1.05rem;">Voice &amp; Speech Settings</h3>
+        <button id="voice-modal-close" class="btn btn-icon" type="button" aria-label="Close voice settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-setting-row">
+          <label for="voice-enabled-toggle">Enable voice features</label>
+          <input id="voice-enabled-toggle" type="checkbox" checked>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="voice-stt-provider">Speech-to-Text Provider</label>
+          <select id="voice-stt-provider" class="form-input form-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="voice-tts-provider">Text-to-Speech Provider</label>
+          <select id="voice-tts-provider" class="form-input form-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="voice-language-select">Language</label>
+          <select id="voice-language-select" class="form-input form-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="voice-name-select">Voice</label>
+          <select id="voice-name-select" class="form-input form-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="voice-speed-range">Speech Speed: <strong id="voice-speed-label">1.0x</strong></label>
+          <input id="voice-speed-range" type="range" min="0.5" max="2.0" step="0.1" value="1.0" style="width: 100%;">
+        </div>
+        <div class="voice-setting-row">
+          <label for="voice-autoplay-toggle">Auto-read assistant responses</label>
+          <input id="voice-autoplay-toggle" type="checkbox">
+        </div>
+        <div class="voice-setting-row">
+          <label for="voice-autosend-toggle">Auto-send after transcription</label>
+          <input id="voice-autosend-toggle" type="checkbox">
+        </div>
+        <div class="voice-setting-row">
+          <label for="voice-skip-code-toggle">Skip code blocks during playback</label>
+          <input id="voice-skip-code-toggle" type="checkbox" checked>
+        </div>
+        <div class="voice-setting-row">
+          <label for="voice-skip-urls-toggle">Skip raw URLs during playback</label>
+          <input id="voice-skip-urls-toggle" type="checkbox" checked>
+        </div>
+        <div class="voice-setting-row">
+          <label for="voice-skip-citations-toggle">Skip citation tags ([S1]) during playback</label>
+          <input id="voice-skip-citations-toggle" type="checkbox" checked>
+        </div>
+        <div style="margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+          <span class="input-helper">Transcribe an existing audio file (WAV, MP3, WebM, M4A, OGG)</span>
+          <button id="voice-upload-audio-btn" class="btn btn-secondary btn-sm" type="button">Upload Audio</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="voice-modal-done" class="btn btn-primary" type="button">Done</button>
       </div>
     </div>
   </div>

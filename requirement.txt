@@ -30,5 +30,9 @@ numpy>=1.26.0
 # Optional local cross-encoder reranking (CPU-compatible)
 sentence-transformers>=3.0.0
 
+# Optional local offline Speech-to-Text / Text-to-Speech (install only if needed)
+# faster-whisper>=1.0.0
+# pyttsx3>=2.90
+
 # Testing & Code Quality
 pytest>=8.0.0

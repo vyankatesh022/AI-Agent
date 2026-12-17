@@ -220,3 +220,86 @@ class RAGQueryResponse(BaseModel):
     execution_duration_ms: float | None = None
     execution_status: str | None = None
     status_steps: list[str] | None = None
+
+
+class SpeechTranscribeResponse(BaseModel):
+    """Structured response for POST /speech/transcribe."""
+
+    text: str
+    detected_language: str | None = None
+    audio_duration_seconds: float | None = None
+    provider: str
+    model: str
+    processing_duration_ms: float
+    fallback_used: bool = False
+
+
+class SpeechSynthesizeRequest(BaseModel):
+    """Validated request payload for POST /speech/synthesize."""
+
+    text: str = Field(
+        min_length=1,
+        max_length=16000,
+        description="Assistant response text to synthesize into speech",
+    )
+    provider: str | None = Field(
+        default=None,
+        description="Optional TTS provider override ('openai', 'local', 'mock')",
+    )
+    voice: str | None = Field(
+        default=None,
+        description="Optional voice identifier supported by the selected provider",
+    )
+    language: str | None = Field(
+        default=None,
+        description="Optional ISO language code ('en', 'hi', 'mr', 'es', 'fr', 'de', 'ja')",
+    )
+    speed: float = Field(
+        default=1.0,
+        ge=0.5,
+        le=2.0,
+        description="Playback speed multiplier between 0.5 and 2.0",
+    )
+    stream: bool = Field(
+        default=False,
+        description="Stream audio response chunks when supported by provider",
+    )
+    normalize_markdown: bool = Field(
+        default=True,
+        description="Normalize Markdown formatting before speech synthesis",
+    )
+    skip_code_blocks: bool = Field(
+        default=True,
+        description="Omit fenced code blocks during speech playback",
+    )
+    skip_urls: bool = Field(
+        default=True,
+        description="Skip raw URLs during speech playback",
+    )
+    skip_citations: bool = Field(
+        default=True,
+        description="Skip inline source reference tags like [S1] during playback",
+    )
+
+
+class SpeechProvidersResponse(BaseModel):
+    """Available STT and TTS provider capabilities and defaults."""
+
+    stt_enabled: bool
+    tts_enabled: bool
+    default_stt_provider: str
+    default_tts_provider: str
+    default_voice: str
+    default_language: str
+    max_audio_size_mb: int
+    max_audio_duration_seconds: int
+    auto_voice_response: bool
+    stt_providers: list[dict[str, Any]]
+    tts_providers: list[dict[str, Any]]
+
+
+class SpeechVoicesResponse(BaseModel):
+    """Supported voices and languages advertised strictly by configured providers."""
+
+    languages: list[dict[str, str]]
+    voices: dict[str, list[dict[str, Any]]]

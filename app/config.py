@@ -356,6 +356,96 @@ class Settings(BaseSettings):
         description="Default compression quality factor for client canvas encoding",
     )
 
+    # Voice & Speech (STT / TTS) Settings
+    STT_ENABLED: bool = Field(
+        default=True,
+        description="Master switch for Speech-to-Text features",
+    )
+    TTS_ENABLED: bool = Field(
+        default=True,
+        description="Master switch for Text-to-Speech features",
+    )
+    STT_PROVIDER: str = Field(
+        default="browser",
+        description="Default STT provider: 'browser', 'openai', 'whisper', or 'mock'",
+    )
+    TTS_PROVIDER: str = Field(
+        default="browser",
+        description="Default TTS provider: 'browser', 'openai', 'local', or 'mock'",
+    )
+    STT_MODEL: str = Field(
+        default="gpt-4o-mini-transcribe",
+        description="STT model identifier (e.g. 'gpt-4o-mini-transcribe', 'whisper-1', 'base')",
+    )
+    TTS_MODEL: str = Field(
+        default="gpt-4o-mini-tts",
+        description="TTS model identifier (e.g. 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd')",
+    )
+    TTS_DEFAULT_VOICE: str = Field(
+        default="alloy",
+        description="Default preset voice identifier for speech synthesis",
+    )
+    SPEECH_DEFAULT_LANGUAGE: str = Field(
+        default="auto",
+        description="Default ISO language code ('auto', 'en', 'hi', 'mr', 'es', 'fr', 'de', 'ja')",
+    )
+    MAX_AUDIO_SIZE_MB: int = Field(
+        default=25,
+        ge=1,
+        le=50,
+        description="Maximum allowed uploaded audio file size in MB",
+    )
+    MAX_AUDIO_DURATION_SECONDS: int = Field(
+        default=120,
+        ge=5,
+        le=600,
+        description="Maximum allowed audio recording duration in seconds",
+    )
+    MAX_TTS_TEXT_LENGTH: int = Field(
+        default=4000,
+        ge=50,
+        le=16000,
+        description="Maximum character length accepted for Text-to-Speech synthesis",
+    )
+    SPEECH_TIMEOUT_SECONDS: int = Field(
+        default=60,
+        ge=5,
+        le=300,
+        description="Timeout in seconds for STT/TTS provider API calls",
+    )
+    RATE_LIMIT_STT_PER_MINUTE: int = Field(
+        default=10,
+        ge=1,
+        le=120,
+        description="Maximum STT transcription requests per minute per user",
+    )
+    RATE_LIMIT_TTS_PER_MINUTE: int = Field(
+        default=20,
+        ge=1,
+        le=240,
+        description="Maximum TTS synthesis requests per minute per user",
+    )
+    TTS_CACHE_ENABLED: bool = Field(
+        default=False,
+        description="Enable bounded in-memory caching for synthesized audio responses",
+    )
+    AUTO_VOICE_RESPONSE: bool = Field(
+        default=False,
+        description="Default client preference for automatic read-aloud of assistant responses",
+    )
+    WHISPER_DEVICE: str = Field(
+        default="cpu",
+        description="Execution device for optional local faster-whisper ('cpu' or 'cuda')",
+    )
+    WHISPER_COMPUTE_TYPE: str = Field(
+        default="int8",
+        description="Quantization compute type for optional local faster-whisper",
+    )
+    SPEECH_FALLBACK_ENABLED: bool = Field(
+        default=True,
+        description="Allow fallback to secondary configured speech provider on failure",
+    )
+
     @field_validator("LLM_PROVIDER")
     @classmethod
     def validate_provider(cls, v: str) -> str:
@@ -401,6 +491,42 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"Unsupported RERANKER_DEVICE '{v}'. "
                 f"Supported devices: {', '.join(sorted(valid_devices))}"
+            )
+        return normalized
+
+    @field_validator("STT_PROVIDER")
+    @classmethod
+    def validate_stt_provider(cls, v: str) -> str:
+        valid_providers = {"browser", "openai", "whisper", "mock"}
+        normalized = v.strip().lower()
+        if normalized not in valid_providers:
+            raise ValueError(
+                f"Unsupported STT_PROVIDER '{v}'. "
+                f"Supported providers: {', '.join(sorted(valid_providers))}"
+            )
+        return normalized
+
+    @field_validator("TTS_PROVIDER")
+    @classmethod
+    def validate_tts_provider(cls, v: str) -> str:
+        valid_providers = {"browser", "openai", "local", "mock"}
+        normalized = v.strip().lower()
+        if normalized not in valid_providers:
+            raise ValueError(
+                f"Unsupported TTS_PROVIDER '{v}'. "
+                f"Supported providers: {', '.join(sorted(valid_providers))}"
+            )
+        return normalized
+
+    @field_validator("SPEECH_DEFAULT_LANGUAGE")
+    @classmethod
+    def validate_speech_language(cls, v: str) -> str:
+        valid_languages = {"auto", "en", "hi", "mr", "es", "fr", "de", "ja"}
+        normalized = v.strip().lower().split("-")[0]
+        if normalized not in valid_languages:
+            raise ValueError(
+                f"Unsupported SPEECH_DEFAULT_LANGUAGE '{v}'. "
+                f"Supported languages: {', '.join(sorted(valid_languages))}"
             )
         return normalized
 

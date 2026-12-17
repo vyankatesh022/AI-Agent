@@ -21,6 +21,7 @@ from app.routers.agent import router as agent_router
 from app.routers.auth import router as auth_router
 from app.routers.conversations import router as conversations_router
 from app.routers.documents import router as documents_router
+from app.routers.speech import router as speech_router
 from app.security.errors import AppSecurityException, ErrorCode, RateLimitExceededError
 from app.security.headers import SecurityHeadersMiddleware
 from app.security.request_size import RequestSizeLimitMiddleware
@@ -143,6 +144,7 @@ def create_app() -> FastAPI:
     application.include_router(conversations_router)
     application.include_router(agent_router)
     application.include_router(documents_router)
+    application.include_router(speech_router)
 
     # Mount static frontend GUI if present
     frontend_dir = Path(__file__).resolve().parent.parent / "frontend"

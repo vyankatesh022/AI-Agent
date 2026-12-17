@@ -22,9 +22,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Referrer disclosure control
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 
-        # Restrict hardware / browser features
+        # Restrict hardware / browser features (allow microphone on same origin only after consent)
         response.headers["Permissions-Policy"] = (
-            "geolocation=(), microphone=(), camera=()"
+            "geolocation=(), microphone=(self), camera=()"
         )
 
         # Standard Content Security Policy supporting local Swagger docs & frontend assets
@@ -33,6 +33,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob: https://fastapi.tiangolo.com; "
+            "media-src 'self' data: blob:; "
             "connect-src 'self'; "
             "frame-ancestors 'none';"
         )

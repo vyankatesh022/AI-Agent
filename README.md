@@ -941,6 +941,97 @@ pytest tests/test_reranker.py tests/test_hybrid_rrf.py tests/test_agentic_rag.py
 
 ---
 
+## Multilingual Voice Interaction (STT & TTS)
+
+The application supports secure, configurable, multilingual voice input (Speech-to-Text) and voice output (Text-to-Speech) alongside text chat, image uploads, and Agentic RAG.
+
+### Speech Architecture
+
+```mermaid
+flowchart LR
+    User["User (Microphone / Audio File)"] --> Choice{"STT Mode"}
+    Choice -->|"browser"| WebSpeech["Browser Web Speech API<br/>(Interim + Final Transcript)"]
+    Choice -->|"openai / whisper"| API_STT["POST /speech/transcribe<br/>(Auth + Rate Limit + AudioValidator)"]
+    API_STT --> TempFile["Ephemeral Temp File<br/>(Always Deleted)"]
+    TempFile --> STTFactory["SpeechProviderFactory"]
+    STTFactory --> OpenAISTT["OpenAI STT<br/>(gpt-4o-mini-transcribe / whisper-1)"]
+    STTFactory --> WhisperSTT["Local faster-whisper<br/>(CPU Offline)"]
+    WebSpeech --> Input["Editable Chat Input<br/>(Auto-send OFF by default)"]
+    OpenAISTT --> Input
+    WhisperSTT --> Input
+    Input --> Agent["POST /agent/chat<br/>(LangGraph + RAG + Tool Policies)"]
+    Agent --> Reply["Assistant Message"]
+    Reply --> TTSChoice{"TTS Mode"}
+    TTSChoice -->|"browser"| BrowserTTS["Browser Speech Synthesis"]
+    TTSChoice -->|"openai / local"| API_TTS["POST /speech/synthesize<br/>(Auth + Rate Limit + Markdown Norm)"]
+```
+
+### Supported Providers & Languages
+
+| Kind | Provider ID | Mode | Notes |
+|---|---|---|---|
+| **STT** | `browser` | Browser | Web Speech API (zero backend round-trip, interim transcripts in Chromium browsers). |
+| **STT** | `openai` | Cloud | `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, `whisper-1` (requires `OPENAI_API_KEY`). |
+| **STT** | `whisper` | Local | Optional `faster-whisper` on CPU (`int8` quantized, VAD silence filtering). |
+| **TTS** | `browser` | Browser | `window.speechSynthesis` (uses OS/browser voices). |
+| **TTS** | `openai` | Cloud | `gpt-4o-mini-tts`, `tts-1`, `tts-1-hd` with streaming (`alloy`, `ash`, `ballad`, `coral`, `echo`, `fable`, `nova`, `onyx`, `sage`, `shimmer`, `verse`). |
+| **TTS** | `local` | Local | Optional `pyttsx3` system voices (offline WAV output). |
+
+Supported languages: `auto` (auto-detect), `en` (English), `hi` (Hindi), `mr` (Marathi), `es` (Spanish), `fr` (French), `de` (German), `ja` (Japanese).
+
+### Optional Local Speech Setup
+
+Base installs stay lightweight; install local engines only if needed:
+
+```bash
+# Offline Speech-to-Text (CPU)
+pip install faster-whisper
+
+# Offline Text-to-Speech
+pip install pyttsx3
+```
+
+### Speech API Endpoints (JWT Required)
+
+- `GET /speech/providers` — Lists available/configured STT and TTS providers, execution modes (`browser`, `local`, `cloud`), and limits.
+- `GET /speech/voices` — Lists supported languages and voices strictly matching available providers.
+- `POST /speech/transcribe` — Multipart upload (`file`, optional `language`, `provider`, `duration_seconds`). Validates WAV/MP3/WebM/M4A/OGG magic bytes, size (`MAX_AUDIO_SIZE_MB`), and duration (`MAX_AUDIO_DURATION_SECONDS`). Uses ephemeral temp storage that is always deleted after processing.
+- `POST /speech/synthesize` — JSON body (`text`, optional `provider`, `voice`, `language`, `speed`, `stream`, `normalize_markdown`, `skip_code_blocks`, `skip_urls`, `skip_citations`). Returns playable audio or `StreamingResponse`.
+
+### Speech Configuration Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `STT_ENABLED` / `TTS_ENABLED` | `true` | Enable/disable speech features globally. |
+| `STT_PROVIDER` / `TTS_PROVIDER` | `browser` | Default STT/TTS provider. |
+| `STT_MODEL` | `gpt-4o-mini-transcribe` | Cloud/local STT model identifier. |
+| `TTS_MODEL` | `gpt-4o-mini-tts` | Cloud TTS model identifier. |
+| `TTS_DEFAULT_VOICE` | `alloy` | Default preset voice ID. |
+| `SPEECH_DEFAULT_LANGUAGE` | `auto` | Default ISO language code or `auto`. |
+| `MAX_AUDIO_SIZE_MB` | `25` | Maximum uploaded audio size in MB. |
+| `MAX_AUDIO_DURATION_SECONDS` | `120` | Maximum recording duration in seconds. |
+| `MAX_TTS_TEXT_LENGTH` | `4000` | Maximum characters sent to TTS. |
+| `SPEECH_TIMEOUT_SECONDS` | `60` | Provider call timeout in seconds. |
+| `RATE_LIMIT_STT_PER_MINUTE` | `10` | Per-user STT quota/min. |
+| `RATE_LIMIT_TTS_PER_MINUTE` | `20` | Per-user TTS quota/min. |
+| `TTS_CACHE_ENABLED` | `false` | Optional bounded in-memory TTS cache. |
+| `AUTO_VOICE_RESPONSE` | `false` | Default automatic read-aloud preference. |
+
+### Browser Compatibility, HTTPS & Privacy
+
+- **Consent & Security:** Microphone access is requested only after an explicit click (`Permissions-Policy: microphone=(self)`). No silent/continuous recording. Raw audio and transcripts are never logged or persisted by default, and API keys are never exposed to the browser.
+- **HTTPS:** Browsers require `https://` or `http://localhost` for `getUserMedia` / `MediaRecorder` and Web Speech API.
+- **Editable-first UX:** Transcribed text is inserted into the chat box for review before sending unless the user explicitly enables *Auto-send after transcription*.
+- **No voice cloning or speaker identification** is implemented.
+
+### Speech Tests
+
+```bash
+pytest tests/test_speech.py
+```
+
+---
+
 ## Troubleshooting
 
 ### 1. Database Connection Refused

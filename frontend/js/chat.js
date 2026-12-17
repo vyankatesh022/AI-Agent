@@ -7,6 +7,7 @@
 import { api } from "./api.js";
 import { conversations } from "./conversations.js";
 import { ui } from "./ui.js";
+import { voice } from "./voice.js";
 
 class ChatService {
   constructor() {
@@ -187,6 +188,11 @@ class ChatService {
       };
       this.messages.push(assistantMsg);
       this.appendMessageToDom(assistantMsg);
+
+      // Optional automatic read-aloud of new assistant responses
+      if (voice.prefs.enabled && voice.prefs.autoPlay && assistantMsg.content) {
+        voice.playMessage(assistantMsg.id, assistantMsg.content);
+      }
     } catch (err) {
       // Remove typing indicator
       clearInterval(statusTimer);
@@ -307,6 +313,49 @@ class ChatService {
       const textSpan = document.createElement("div");
       textSpan.innerHTML = this._formatSafeContent(msg.content);
       bubble.appendChild(textSpan);
+    }
+
+    // Speaker playback controls on assistant messages
+    if (msg.role === "assistant" && msg.content && !msg.isError && voice.prefs.enabled) {
+      const controls = document.createElement("div");
+      controls.className = "message-voice-controls";
+      controls.setAttribute("data-message-id", msg.id);
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "voice-ctrl-btn voice-play-btn";
+      playBtn.setAttribute("aria-label", "Play response");
+      playBtn.title = "Play / Pause";
+      playBtn.textContent = "Play";
+      playBtn.addEventListener("click", () => {
+        voice.playMessage(msg.id, msg.content);
+      });
+
+      const replayBtn = document.createElement("button");
+      replayBtn.type = "button";
+      replayBtn.className = "voice-ctrl-btn";
+      replayBtn.setAttribute("aria-label", "Replay response");
+      replayBtn.title = "Replay from start";
+      replayBtn.textContent = "Replay";
+      replayBtn.addEventListener("click", () => {
+        voice.playMessage(msg.id, msg.content, { isReplay: true });
+      });
+
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "voice-ctrl-btn voice-stop-btn";
+      stopBtn.setAttribute("aria-label", "Stop playback");
+      stopBtn.title = "Stop";
+      stopBtn.textContent = "Stop";
+      stopBtn.style.display = "none";
+      stopBtn.addEventListener("click", () => {
+        voice.stopPlayback();
+      });
+
+      controls.appendChild(playBtn);
+      controls.appendChild(replayBtn);
+      controls.appendChild(stopBtn);
+      bubble.appendChild(controls);
     }
 
     // Citations / Sources rendering
@@ -476,6 +525,24 @@ class ChatService {
     const sendBtn = document.getElementById("send-btn");
     if (textarea) textarea.disabled = disabled;
     if (sendBtn) sendBtn.disabled = disabled;
+  }
+
+  /**
+   * Sync per-message speaker control labels when playback state changes.
+   */
+  updateVoicePlaybackUi(activeMessageId, playbackState) {
+    document.querySelectorAll(".message-voice-controls").forEach((bar) => {
+      const msgId = bar.getAttribute("data-message-id");
+      const playBtn = bar.querySelector(".voice-play-btn");
+      const stopBtn = bar.querySelector(".voice-stop-btn");
+      const isActive = msgId === activeMessageId && playbackState !== "stopped";
+      if (playBtn) {
+        playBtn.textContent = !isActive ? "Play" : playbackState === "paused" ? "Resume" : "Pause";
+      }
+      if (stopBtn) {
+        stopBtn.style.display = isActive ? "inline-flex" : "none";
+      }
+    });
   }
 
   /**

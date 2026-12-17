@@ -48,6 +48,12 @@ class RequestTelemetry:
     error_type: str | None = None
     has_image: bool = False
     image_size_bytes: int = 0
+    # Privacy-safe speech telemetry (never stores raw audio or transcripts)
+    speech_operation: str | None = None
+    speech_provider: str | None = None
+    audio_duration_seconds: float | None = None
+    audio_size_bytes: int = 0
+    speech_latency_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,6 +72,13 @@ class RequestTelemetry:
             "error_type": self.error_type,
             "has_image": self.has_image,
             "image_size_bytes": self.image_size_bytes,
+            "speech_operation": self.speech_operation,
+            "speech_provider": self.speech_provider,
+            "audio_duration_seconds": self.audio_duration_seconds,
+            "audio_size_bytes": self.audio_size_bytes,
+            "speech_latency_ms": round(self.speech_latency_ms, 2)
+            if self.speech_latency_ms is not None
+            else None,
         }
 
 

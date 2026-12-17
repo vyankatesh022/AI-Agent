@@ -174,6 +174,46 @@ class ApiClient {
   async delete(endpoint, options = {}) {
     return this._request(endpoint, { ...options, method: "DELETE" });
   }
+
+  /**
+   * POST request returning a binary Blob (e.g. synthesized audio).
+   */
+  async postBlob(endpoint, body, options = {}) {
+    const { timeout = 65000, headers = {} } = options;
+    const url = endpoint.startsWith("http") ? endpoint : `${this.baseUrl}${endpoint}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: this._buildHeaders(headers, false),
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (response.status === 401) {
+        this._handleUnauthorized();
+        throw new Error("Authentication session has expired. Please sign in again.");
+      }
+      if (!response.ok) {
+        let message = `${response.status} ${response.statusText}`;
+        try {
+          const data = await response.json();
+          if (data?.detail) message = String(data.detail);
+        } catch {
+          // Non-JSON error body
+        }
+        throw new Error(message);
+      }
+      return await response.blob();
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === "AbortError") {
+        throw new Error("Audio request timed out. Please try again.");
+      }
+      throw err;
+    }
+  }
 }
 
 export const api = new ApiClient();

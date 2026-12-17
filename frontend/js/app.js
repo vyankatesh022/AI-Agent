@@ -12,6 +12,7 @@ import { conversations } from "./conversations.js";
 import { documents } from "./documents.js";
 import { imageService } from "./image.js";
 import { ui } from "./ui.js";
+import { voice } from "./voice.js";
 
 class App {
   constructor() {
@@ -63,7 +64,26 @@ class App {
       await conversations.createConversation("New Chat");
     }
 
-    // 7. Wire all UI event listeners
+    // 7. Initialize voice module (non-blocking)
+    await voice.init({
+      onTranscript: (text) => {
+        const inputEl = document.getElementById("chat-input");
+        if (!inputEl) return;
+        const existing = inputEl.value.trim();
+        inputEl.value = existing ? `${existing} ${text}` : text;
+        ui.autoResizeTextarea(inputEl);
+        inputEl.focus();
+      },
+      onAutoSend: () => {
+        const sendBtn = document.getElementById("send-btn");
+        if (sendBtn && !sendBtn.disabled) sendBtn.click();
+      },
+      onPlaybackChange: (activeMsgId, state) => {
+        chat.updateVoicePlaybackUi(activeMsgId, state);
+      },
+    });
+
+    // 8. Wire all UI event listeners
     this._bindEvents();
   }
 
@@ -581,6 +601,103 @@ class App {
     }
     if (sidebarBackdrop) {
       sidebarBackdrop.addEventListener("click", () => ui.toggleSidebar(false));
+    }
+
+    // Voice Input & Settings Controls
+    const micBtn = document.getElementById("voice-mic-btn");
+    const voicePauseBtn = document.getElementById("voice-pause-btn");
+    const voiceStopBtn = document.getElementById("voice-stop-btn");
+    const voiceCancelBtn = document.getElementById("voice-cancel-btn");
+    const voiceSettingsBtn = document.getElementById("voice-settings-btn");
+    const voiceModal = document.getElementById("voice-settings-modal");
+    const voiceModalClose = document.getElementById("voice-modal-close");
+    const voiceModalDone = document.getElementById("voice-modal-done");
+    const voiceUploadBtn = document.getElementById("voice-upload-audio-btn");
+    const voiceAudioInput = document.getElementById("voice-audio-file-input");
+
+    if (micBtn) micBtn.addEventListener("click", () => voice.toggleRecording());
+    if (voicePauseBtn) voicePauseBtn.addEventListener("click", () => voice.togglePauseRecording());
+    if (voiceStopBtn) voiceStopBtn.addEventListener("click", () => voice.stopRecording());
+    if (voiceCancelBtn) voiceCancelBtn.addEventListener("click", () => voice.cancelRecording());
+
+    const syncVoiceModalInputs = () => {
+      const enabledEl = document.getElementById("voice-enabled-toggle");
+      const speedEl = document.getElementById("voice-speed-range");
+      const speedLabel = document.getElementById("voice-speed-label");
+      const autoPlayEl = document.getElementById("voice-autoplay-toggle");
+      const autoSendEl = document.getElementById("voice-autosend-toggle");
+      const skipCodeEl = document.getElementById("voice-skip-code-toggle");
+      const skipUrlsEl = document.getElementById("voice-skip-urls-toggle");
+      const skipCitEl = document.getElementById("voice-skip-citations-toggle");
+
+      if (enabledEl) enabledEl.checked = Boolean(voice.prefs.enabled);
+      if (speedEl) speedEl.value = String(voice.prefs.speed || 1.0);
+      if (speedLabel) speedLabel.textContent = `${Number(voice.prefs.speed || 1.0).toFixed(1)}x`;
+      if (autoPlayEl) autoPlayEl.checked = Boolean(voice.prefs.autoPlay);
+      if (autoSendEl) autoSendEl.checked = Boolean(voice.prefs.autoSend);
+      if (skipCodeEl) skipCodeEl.checked = Boolean(voice.prefs.skipCodeBlocks);
+      if (skipUrlsEl) skipUrlsEl.checked = Boolean(voice.prefs.skipUrls);
+      if (skipCitEl) skipCitEl.checked = Boolean(voice.prefs.skipCitations);
+      voice.populateProviderControls();
+    };
+
+    if (voiceSettingsBtn) {
+      voiceSettingsBtn.addEventListener("click", () => {
+        syncVoiceModalInputs();
+        ui.toggleModal("voice-settings-modal", true);
+      });
+    }
+    const closeVoiceModal = () => ui.toggleModal("voice-settings-modal", false);
+    if (voiceModalClose) voiceModalClose.addEventListener("click", closeVoiceModal);
+    if (voiceModalDone) voiceModalDone.addEventListener("click", closeVoiceModal);
+    if (voiceModal) {
+      voiceModal.addEventListener("click", (e) => {
+        if (e.target === voiceModal) closeVoiceModal();
+      });
+    }
+
+    const bindPref = (id, eventName, handler) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(eventName, () => handler(el));
+    };
+    bindPref("voice-enabled-toggle", "change", (el) => {
+      voice.savePrefs({ enabled: el.checked });
+      if (!el.checked) {
+        voice.stopPlayback();
+        voice.cancelRecording();
+      }
+    });
+    bindPref("voice-stt-provider", "change", (el) => voice.savePrefs({ sttProvider: el.value }));
+    bindPref("voice-tts-provider", "change", (el) => {
+      voice.savePrefs({ ttsProvider: el.value, voice: "" });
+      voice.populateVoiceDropdown();
+    });
+    bindPref("voice-language-select", "change", (el) => {
+      voice.savePrefs({ language: el.value, voice: "" });
+      voice.populateVoiceDropdown();
+    });
+    bindPref("voice-name-select", "change", (el) => voice.savePrefs({ voice: el.value }));
+    bindPref("voice-speed-range", "input", (el) => {
+      const val = Number(el.value) || 1.0;
+      const lbl = document.getElementById("voice-speed-label");
+      if (lbl) lbl.textContent = `${val.toFixed(1)}x`;
+      voice.savePrefs({ speed: val });
+    });
+    bindPref("voice-autoplay-toggle", "change", (el) => voice.savePrefs({ autoPlay: el.checked }));
+    bindPref("voice-autosend-toggle", "change", (el) => voice.savePrefs({ autoSend: el.checked }));
+    bindPref("voice-skip-code-toggle", "change", (el) => voice.savePrefs({ skipCodeBlocks: el.checked }));
+    bindPref("voice-skip-urls-toggle", "change", (el) => voice.savePrefs({ skipUrls: el.checked }));
+    bindPref("voice-skip-citations-toggle", "change", (el) => voice.savePrefs({ skipCitations: el.checked }));
+
+    if (voiceUploadBtn && voiceAudioInput) {
+      voiceUploadBtn.addEventListener("click", () => voiceAudioInput.click());
+      voiceAudioInput.addEventListener("change", async () => {
+        const audioFile = voiceAudioInput.files[0];
+        voiceAudioInput.value = "";
+        if (!audioFile) return;
+        closeVoiceModal();
+        await voice.transcribeAudioFile(audioFile);
+      });
     }
 
     // Logout Action
